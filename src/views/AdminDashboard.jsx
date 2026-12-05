@@ -26,8 +26,19 @@ export default function AdminDashboard() {
         const res = await api.get("/classes/", {
           headers: { Authorization: `Bearer ${token}` },
         });
-        setClasses(res.data);
-        
+        console.log("Classes API response:", res.data);
+        const classList = Array.isArray(res.data)
+          ? res.data
+          : Array.isArray(res.data?.results)
+            ? res.data.results
+            : [];
+
+        setClasses(classList);
+
+        if (classList.length > 0) {
+          setSelectedClass(String(classList[0].id));
+        }
+
         if (res.data && res.data.length > 0) {
           setSelectedClass(res.data[0].id);
         }

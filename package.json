@@ -78,6 +78,13 @@
       {
         "from": "dist",
         "to": "frontend/dist"
+      },
+      {
+        "from": "../Caddy",
+        "to": "caddy",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {

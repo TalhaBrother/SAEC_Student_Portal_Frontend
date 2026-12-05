@@ -1,13 +1,15 @@
+
 import axios from 'axios';
 
-// Packaged Electron loads the UI from file://, where hostname is empty.
-// In that case the backend is the local Django server started by main.js.
-const host =
+// Electron file:// uses Django directly.
+// HTTPS browser access uses Caddy.
+// Vite development uses Django directly.
+export const API_ORIGIN =
   window.location.protocol === 'file:' || !window.location.hostname
-    ? '127.0.0.1'
-    : window.location.hostname;
-
-export const API_ORIGIN = `http://${host}:8000`;
+    ? 'http://127.0.0.1:8000'
+    : window.location.port === '5173'
+      ? 'http://127.0.0.1:8000'
+      : window.location.origin;
 
 const api = axios.create({
   baseURL: `${API_ORIGIN}/api/`,

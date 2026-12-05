@@ -18,8 +18,11 @@ const DJANGO_START_TIMEOUT = 90000; // PyInstaller + PyArmor + matplotlib can be
 // Window titles double as handles so we can close the CMD windows on quit.
 const DJANGO_TITLE = 'Django Server';
 const WHATSAPP_TITLE = 'WhatsApp Bridge';
+const CADDY_TITLE = 'Caddy Server';
+
 const DJANGO_IMAGE = 'serve.exe';
 const WHATSAPP_IMAGE = 'whatsapp-server.exe';
+const CADDY_IMAGE = 'caddy.exe';
 
 let mainWindow = null;
 
@@ -27,7 +30,7 @@ let mainWindow = null;
 // ============================================
 // SINGLE INSTANCE LOCK
 // A second launch must never start a second set of
-// Django / WhatsApp CMD windows or a second Electron window.
+// Django / WhatsApp / Caddy CMD windows or a second Electron window.
 // ============================================
 
 const gotLock = app.requestSingleInstanceLock();
@@ -42,7 +45,6 @@ if (!gotLock) {
         }
     });
 
-    // ONE whenReady handler only (the old file had two -> everything started twice).
     app.whenReady().then(main);
 }
 
@@ -96,34 +98,34 @@ function killByImage(image) {
 
 function stopBackgroundServices() {
     if (process.platform !== 'win32') return;
-    console.log('Stopping Django + WhatsApp...');
+    console.log('Stopping Django + WhatsApp + Caddy...');
+    
     killByTitle(DJANGO_TITLE);
     killByTitle(WHATSAPP_TITLE);
+    killByTitle(CADDY_TITLE);
+
     killByImage(DJANGO_IMAGE);
     killByImage(WHATSAPP_IMAGE);
-    killByTitle(DJANGO_TITLE);   // sweep any window left behind
+    killByImage(CADDY_IMAGE);
+
+    killByTitle(DJANGO_TITLE);   
     killByTitle(WHATSAPP_TITLE);
+    killByTitle(CADDY_TITLE);
+
+    clearWhatsAppCache();
 }
 
 
 // ============================================
-// START A SERVICE IN ITS OWN VISIBLE CMD WINDOW (stays open: /k)
-// `title` inside the window keeps the window title stable so
-// it can be closed on quit.
+// START A SERVICE IN ITS OWN VISIBLE CMD WINDOW
 // ============================================
 
-function startInConsole(title, exePath, cwd) {
+function startInConsole(title, commandString, cwd) {
     console.log('============================================');
     console.log(`STARTING ${title.toUpperCase()}`);
-    console.log('Executable:', exePath);
     console.log('Working directory:', cwd);
 
-    if (!fs.existsSync(exePath)) {
-        console.error(`${title.toUpperCase()} EXECUTABLE NOT FOUND AT:`, exePath);
-        return;
-    }
-
-    const command = `start "${title}" cmd /k "title ${title} & "${exePath}""`;
+    const command = `start "${title}" cmd /k "title ${title} & ${commandString}"`;
 
     exec(command, { cwd, windowsHide: false }, (error) => {
         if (error) console.error(`${title} CMD ERROR:`, error);
@@ -138,7 +140,12 @@ function startDjango() {
         return;
     }
     const dir = getResourcesPath('backend');
-    startInConsole(DJANGO_TITLE, path.join(dir, DJANGO_IMAGE), dir);
+    const exePath = path.join(dir, DJANGO_IMAGE);
+    if (!fs.existsSync(exePath)) {
+        console.error(`DJANGO EXECUTABLE NOT FOUND AT:`, exePath);
+        return;
+    }
+    startInConsole(DJANGO_TITLE, `"${exePath}"`, dir);
 }
 
 function startWhatsApp() {
@@ -147,7 +154,27 @@ function startWhatsApp() {
         return;
     }
     const dir = getResourcesPath('whatsapp');
-    startInConsole(WHATSAPP_TITLE, path.join(dir, WHATSAPP_IMAGE), dir);
+    const exePath = path.join(dir, WHATSAPP_IMAGE);
+    if (!fs.existsSync(exePath)) {
+        console.error(`WHATSAPP EXECUTABLE NOT FOUND AT:`, exePath);
+        return;
+    }
+    startInConsole(WHATSAPP_TITLE, `"${exePath}"`, dir);
+}
+
+function startCaddy() {
+    if (!app.isPackaged) {
+        console.log('Dev mode: Caddy is not started by Electron.');
+        return;
+    }
+    const dir = getResourcesPath('caddy');
+    const exePath = path.join(dir, CADDY_IMAGE);
+    if (!fs.existsSync(exePath)) {
+        console.error(`CADDY EXECUTABLE NOT FOUND AT:`, exePath);
+        return;
+    }
+    // Runs caddy.exe specifying the local Caddyfile in that folder
+    startInConsole(CADDY_TITLE, `"${exePath}" run --config Caddyfile`, dir);
 }
 
 
@@ -194,12 +221,13 @@ async function main() {
 
     if (app.isPackaged) {
         // Clear orphans from a previous crash so we never get duplicate windows
-        // or a "port 8000 already in use" failure.
+        // or a "port already in use" failure.
         stopBackgroundServices();
     }
 
     startDjango();
     startWhatsApp();
+    startCaddy(); // <-- Caddy is launched here alongside the others
 
     if (app.isPackaged) {
         try {
@@ -220,6 +248,30 @@ async function main() {
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
+}
+
+
+// ============================================
+// Delete Whatsapp Cache
+// ============================================
+
+function clearWhatsAppCache() {
+    const cachePath = app.isPackaged 
+        ? getResourcesPath('whatsapp', '.wwebjs_auth') 
+        : path.join(__dirname, 'whatsapp', '.wwebjs_auth');
+
+    if (fs.existsSync(cachePath)) {
+        try {
+            console.log('Deleting WhatsApp session cache at:', cachePath);
+            fs.rmSync(cachePath, { recursive: true, force: true });
+            return { success: true, message: 'WhatsApp cache cleared successfully.' };
+        } catch (err) {
+            console.error('Failed to delete WhatsApp cache:', err);
+            return { success: false, error: err.message };
+        }
+    } else {
+        return { success: true, message: 'No existing cache found.' };
+    }
 }
 
 
